@@ -261,7 +261,25 @@ fn save_config(config: &Config) -> io::Result<()> {
     }
     let json = serde_json::to_string_pretty(config)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    fs::write(path, json)
+
+    // Write to a unique temp file and rename into place.
+    //
+    // A plain `fs::write` here was a real bug: this runs before EVERY transfer,
+    // and the extension fires downloads back-to-back, so two host processes can
+    // interleave. A reader landing mid-write sees truncated JSON, `load_config`
+    // silently falls back to the default (`folder: None`), and the download
+    // lands in ~/Downloads instead of the chosen folder — no error anywhere.
+    // rename(2) is atomic within a filesystem, so a reader sees either the old
+    // file or the new one, never a half-written one.
+    let tmp = path.with_extension(format!("json.tmp{}", std::process::id()));
+    fs::write(&tmp, json)?;
+    match fs::rename(&tmp, &path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
 }
 
 /// Validate a candidate destination: absolute, exists, is a directory, writable.
@@ -922,6 +940,54 @@ mod tests {
         assert_eq!(referer_for(None), None);
         assert_eq!(referer_for(Some("")), None);
         assert_eq!(referer_for(Some("tiktok")), None);
+    }
+
+    /// Concurrent config writes must never leave a file a reader cannot parse.
+    ///
+    /// `save_config` runs before every transfer, and the extension fires
+    /// downloads back-to-back, so two host processes really do race here. With a
+    /// plain `fs::write` a reader could see truncated JSON, `load_config` would
+    /// silently fall back to `folder: None`, and the download would land in
+    /// ~/Downloads instead of the chosen folder — with no error anywhere.
+    #[test]
+    fn concurrent_config_writes_stay_parseable() {
+        let original = load_config();
+        let dir = std::env::temp_dir().to_string_lossy().to_string();
+
+        // Hammer the file from several threads; every read must parse.
+        let mut handles = Vec::new();
+        for i in 0..8 {
+            let d = dir.clone();
+            handles.push(std::thread::spawn(move || {
+                for _ in 0..40 {
+                    // Vary the content so a torn write is visibly different.
+                    let _ = save_config(&Config {
+                        folder: Some(format!("{d}#{i}")),
+                    });
+                    let _ = load_config();
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        // After the dust settles the file must still be valid JSON.
+        let path = config_path().expect("config path");
+        let text = fs::read_to_string(&path).expect("config file");
+        let parsed: Result<Config, _> = serde_json::from_str(&text);
+        assert!(parsed.is_ok(), "config was left unparseable: {text:?}");
+
+        // No stray temp files left behind.
+        let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
+
+        save_config(&original).unwrap();
     }
 
     #[test]
