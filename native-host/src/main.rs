@@ -256,6 +256,12 @@ fn load_config() -> Config {
 fn save_config(config: &Config) -> io::Result<()> {
     let path = config_path()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
+    save_config_to(&path, config)
+}
+
+/// Write a config to an explicit path. Split out from `save_config` so tests can
+/// use their own file instead of racing every other test over the real one.
+fn save_config_to(path: &Path, config: &Config) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -949,22 +955,24 @@ mod tests {
     /// plain `fs::write` a reader could see truncated JSON, `load_config` would
     /// silently fall back to `folder: None`, and the download would land in
     /// ~/Downloads instead of the chosen folder — with no error anywhere.
+    ///
+    /// Uses its own file: an earlier version hammered the REAL config path, which
+    /// made `config_round_trips` fail intermittently depending on thread
+    /// scheduling. A test that corrupts its neighbours is worse than no test.
     #[test]
     fn concurrent_config_writes_stay_parseable() {
-        let original = load_config();
-        let dir = std::env::temp_dir().to_string_lossy().to_string();
+        let dir = std::env::temp_dir().join(format!("omni-cfg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
 
-        // Hammer the file from several threads; every read must parse.
         let mut handles = Vec::new();
         for i in 0..8 {
-            let d = dir.clone();
+            let p = path.clone();
             handles.push(std::thread::spawn(move || {
                 for _ in 0..40 {
-                    // Vary the content so a torn write is visibly different.
-                    let _ = save_config(&Config {
-                        folder: Some(format!("{d}#{i}")),
-                    });
-                    let _ = load_config();
+                    let _ = save_config_to(&p, &Config { folder: Some(format!("/tmp#{i}")) });
+                    let _ = fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<Config>(&t).ok());
                 }
             }));
         }
@@ -973,21 +981,20 @@ mod tests {
         }
 
         // After the dust settles the file must still be valid JSON.
-        let path = config_path().expect("config path");
         let text = fs::read_to_string(&path).expect("config file");
         let parsed: Result<Config, _> = serde_json::from_str(&text);
         assert!(parsed.is_ok(), "config was left unparseable: {text:?}");
 
         // No stray temp files left behind.
-        let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
+        let leftovers: Vec<_> = fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
             .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| n.contains(".tmp"))
+            .filter(|n| n != "config.json")
             .collect();
         assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
 
-        save_config(&original).unwrap();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
