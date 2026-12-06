@@ -418,6 +418,9 @@ describe('downloadMediaItem — native host path', () => {
       cmd: 'download',
       url: 'https://cdn.example.com/a.jpg',
       filename: 'instagram_creator_abc123.jpg',
+      // The platform drives the host's Referer header. Passing the wrong one is
+      // what broke Reddit/X downloads, so it must travel with every transfer.
+      platform: 'instagram',
     });
 
     const history = await getHistory();
@@ -446,6 +449,8 @@ describe('downloadMediaItem — native host path', () => {
       video_url: 'https://v.redd.it/x/DASH_720.mp4',
       audio_url: 'https://v.redd.it/x/DASH_AUDIO_128.mp4',
       filename: 'reddit_redditor_r1.mp4',
+      // Reddit's CDN rejects another site's Referer; the platform must travel.
+      platform: 'reddit',
     });
     // DASH never falls back to the browser path when the host handled it.
     expect(ctx.runtime.sendMessage).not.toHaveBeenCalled();

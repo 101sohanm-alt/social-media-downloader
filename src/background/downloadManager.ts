@@ -174,8 +174,8 @@ async function tryNativeDownload(
   const useMux = !!(item.isDashMuxRequired && item.platform === 'reddit' && item.audioUrl);
 
   const result = useMux
-    ? await muxViaHost(item.url, item.audioUrl as string, filename)
-    : await downloadViaHost(item.url, filename);
+    ? await muxViaHost(item.url, item.audioUrl as string, filename, item.platform)
+    : await downloadViaHost(item.url, filename, item.platform);
 
   if (!result.ok) {
     // A host that vanished or is blocked must not wedge the download: fall

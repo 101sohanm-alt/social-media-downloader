@@ -47,11 +47,18 @@ enum Command {
     Download {
         url: String,
         filename: String,
+        /// Which site the media came from. Drives the Referer header: a CDN
+        /// rejects a different site's origin, so omitting this must degrade to
+        /// "send no Referer" rather than to some other platform's value.
+        #[serde(default)]
+        platform: Option<String>,
     },
     Mux {
         video_url: String,
         audio_url: String,
         filename: String,
+        #[serde(default)]
+        platform: Option<String>,
     },
 }
 
@@ -369,7 +376,7 @@ fn choose_folder(prompt: &str) -> Result<String, String> {
 /// Download `url` to `dest` atomically: write to a `.part` sibling and rename on
 /// success, so an interrupted transfer never leaves a truncated file that looks
 /// like a finished download.
-fn fetch_to_file(url: &str, dest: &Path) -> Result<u64, String> {
+fn fetch_to_file(url: &str, dest: &Path, referer: Option<&str>) -> Result<u64, String> {
     let part = dest.with_extension(format!(
         "{}.part",
         dest.extension().and_then(|e| e.to_str()).unwrap_or("tmp")
@@ -382,8 +389,8 @@ fn fetch_to_file(url: &str, dest: &Path) -> Result<u64, String> {
     // -L follow redirects, --fail turn HTTP errors into a non-zero exit (without
     // it curl writes the error page to disk and reports success), --retry for
     // flaky CDN edges, and a UA/Referer because several CDNs 403 a bare request.
-    let output = ProcCommand::new("/usr/bin/curl")
-        .args([
+    let mut command = ProcCommand::new("/usr/bin/curl");
+    command.args([
             "-L",
             "--fail",
             "--silent",
@@ -400,13 +407,23 @@ fn fetch_to_file(url: &str, dest: &Path) -> Result<u64, String> {
             // than something Chrome imposes. 15 minutes covers a large file on
             // a slow link; the extension's own deadline sits alongside it.
             "--max-time",
-            "900",
+            // Must be strictly BELOW the extension's TRANSFER_TIMEOUT_MS (15 min)
+            // so curl reports its own failure and the receipt survives; if the
+            // two are equal the client can give up while curl is still finishing.
+            "780",
             "-A",
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
-            "-e",
-            "https://www.instagram.com/",
             "-o",
-        ])
+        ]);
+
+    // Only send a Referer when the platform is known. A CDN that validates it
+    // rejects another site's origin outright, so the previous hardcoded
+    // instagram.com value broke Reddit and X while Instagram kept working.
+    if let Some(referer) = referer {
+        command.arg("-e").arg(referer);
+    }
+
+    let output = command
         .arg(&part)
         .arg(url)
         .stdout(Stdio::null())
@@ -416,7 +433,6 @@ fn fetch_to_file(url: &str, dest: &Path) -> Result<u64, String> {
         // say WHY the transfer failed instead of only an exit code.
         .output()
         .map_err(|e| format!("could not run curl: {e}"))?;
-
     if !output.status.success() {
         let _ = fs::remove_file(&part);
         let reason = String::from_utf8_lossy(&output.stderr);
@@ -499,6 +515,23 @@ fn has_video_and_audio(path: &Path) -> Result<bool, String> {
     Ok(has_video && has_audio)
 }
 
+/// Referer for a media URL, derived from the platform the extension names.
+///
+/// This used to be hardcoded to `https://www.instagram.com/` for every download,
+/// which is an active bug: a CDN that validates Referer rejects a *different
+/// site's* origin, so Reddit and X downloads intermittently failed while
+/// Instagram worked. When the platform is unknown, send NO Referer at all — a
+/// missing Referer is accepted almost everywhere, whereas a wrong one looks like
+/// hotlinking and gets refused.
+fn referer_for(platform: Option<&str>) -> Option<&'static str> {
+    match platform.unwrap_or("").to_ascii_lowercase().as_str() {
+        "instagram" => Some("https://www.instagram.com/"),
+        "twitter" | "x" => Some("https://x.com/"),
+        "reddit" => Some("https://www.reddit.com/"),
+        _ => None,
+    }
+}
+
 /// Find ffmpeg/ffprobe: PATH first, then the usual Homebrew prefixes.
 fn find_tool(name: &str) -> Option<PathBuf> {
     for prefix in ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"] {
@@ -512,7 +545,12 @@ fn find_tool(name: &str) -> Option<PathBuf> {
 
 /// Download a video-only and an audio-only DASH stream and remux them into one
 /// mp4 with stream copy (no re-encode).
-fn mux_streams(video_url: &str, audio_url: &str, dest: &Path) -> Result<u64, String> {
+fn mux_streams(
+    video_url: &str,
+    audio_url: &str,
+    dest: &Path,
+    referer: Option<&str>,
+) -> Result<u64, String> {
     let ffmpeg = find_tool("ffmpeg").ok_or("ffmpeg is not installed (brew install ffmpeg)")?;
 
     let tmp_dir = std::env::temp_dir().join(format!("omni-mux-{}", std::process::id()));
@@ -522,8 +560,8 @@ fn mux_streams(video_url: &str, audio_url: &str, dest: &Path) -> Result<u64, Str
     let apath = tmp_dir.join("audio.mp4");
 
     let result = (|| -> Result<u64, String> {
-        fetch_to_file(video_url, &vpath)?;
-        fetch_to_file(audio_url, &apath)?;
+        fetch_to_file(video_url, &vpath, referer)?;
+        fetch_to_file(audio_url, &apath, referer)?;
 
         let part = dest.with_extension("part.mp4");
 
@@ -599,7 +637,7 @@ fn handle(command: Command) -> Reply {
             Err(e) => Reply::err(e),
         },
 
-        Command::Download { url, filename } => {
+        Command::Download { url, filename, platform } => {
             let Some(safe) = sanitize_filename(&filename) else {
                 return Reply::err("filename has no usable characters");
             };
@@ -608,13 +646,13 @@ fn handle(command: Command) -> Reply {
                 Err(e) => return Reply::err(e),
             };
             let dest = unique_path(&folder, &safe);
-            match fetch_to_file(&url, &dest) {
+            match fetch_to_file(&url, &dest, referer_for(platform.as_deref())) {
                 Ok(bytes) => Reply::ok().with_receipt(dest.to_string_lossy().to_string(), bytes),
                 Err(e) => Reply::err(e),
             }
         }
 
-        Command::Mux { video_url, audio_url, filename } => {
+        Command::Mux { video_url, audio_url, filename, platform } => {
             let Some(safe) = sanitize_filename(&filename) else {
                 return Reply::err("filename has no usable characters");
             };
@@ -623,7 +661,8 @@ fn handle(command: Command) -> Reply {
                 Err(e) => return Reply::err(e),
             };
             let dest = unique_path(&folder, &safe);
-            match mux_streams(&video_url, &audio_url, &dest) {
+            let referer = referer_for(platform.as_deref());
+            match mux_streams(&video_url, &audio_url, &dest, referer) {
                 Ok(bytes) => Reply::ok().with_receipt(dest.to_string_lossy().to_string(), bytes),
                 Err(e) => Reply::err(e),
             }
@@ -864,11 +903,32 @@ mod tests {
         assert!(v["version"].as_str().unwrap().len() > 0);
     }
 
+    /// The Referer must match the platform, and must be absent when unknown.
+    ///
+    /// Regression guard: this was hardcoded to instagram.com for every download,
+    /// so Reddit and X media failed intermittently while Instagram worked — a
+    /// CDN that validates Referer refuses a different site's origin.
     #[test]
-    fn download_rejects_unsafe_filename_before_touching_disk() {
-        let json = serde_json::to_string(&handle(Command::Download {
+    fn referer_matches_platform_and_is_absent_when_unknown() {
+        assert_eq!(referer_for(Some("instagram")), Some("https://www.instagram.com/"));
+        assert_eq!(referer_for(Some("reddit")), Some("https://www.reddit.com/"));
+        assert_eq!(referer_for(Some("twitter")), Some("https://x.com/"));
+        assert_eq!(referer_for(Some("x")), Some("https://x.com/"));
+
+        // Case-insensitive: the extension sends lowercase but do not depend on it.
+        assert_eq!(referer_for(Some("Instagram")), Some("https://www.instagram.com/"));
+
+        // Unknown platform must send NO Referer — not some other site's origin.
+        assert_eq!(referer_for(None), None);
+        assert_eq!(referer_for(Some("")), None);
+        assert_eq!(referer_for(Some("tiktok")), None);
+    }
+
+    #[test]
+    fn download_rejects_unsafe_filename_before_touching_disk() {        let json = serde_json::to_string(&handle(Command::Download {
             url: "https://example.com/x".into(),
             filename: "///".into(),
+            platform: None,
         }))
         .unwrap();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();

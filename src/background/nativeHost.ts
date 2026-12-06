@@ -69,8 +69,8 @@ export type HostCommand =
   | { cmd: 'choose_folder'; prompt?: string }
   | { cmd: 'get_folder' }
   | { cmd: 'set_folder'; path: string }
-  | { cmd: 'download'; url: string; filename: string }
-  | { cmd: 'mux'; video_url: string; audio_url: string; filename: string };
+  | { cmd: 'download'; url: string; filename: string; platform?: string }
+  | { cmd: 'mux'; video_url: string; audio_url: string; filename: string; platform?: string };
 
 function fail<T>(code: NativeErrorCode, message: string): HostResult<T> {
   return { ok: false, code, message };
@@ -308,22 +308,30 @@ function interpretReceipt(res: HostResult<HostPayload>): HostResult<HostReceipt>
 
 export async function downloadViaHost(
   url: string,
-  filename: string
+  filename: string,
+  platform?: string
 ): Promise<HostResult<HostReceipt>> {
   if (!url) return fail('error', 'No download URL was supplied.');
-  const res = await sendCommand({ cmd: 'download', url, filename }, TRANSFER_TIMEOUT_MS);
+  // `platform` decides the Referer the host sends. Omitting it makes the host
+  // send no Referer at all, which is safe — but sending the WRONG platform's
+  // origin is rejected by CDNs that check it, so this must always be passed.
+  const command: HostCommand = platform
+    ? { cmd: 'download', url, filename, platform }
+    : { cmd: 'download', url, filename };
+  const res = await sendCommand(command, TRANSFER_TIMEOUT_MS);
   return interpretReceipt(res);
 }
 
 export async function muxViaHost(
   videoUrl: string,
   audioUrl: string,
-  filename: string
+  filename: string,
+  platform?: string
 ): Promise<HostResult<HostReceipt>> {
   if (!videoUrl || !audioUrl) return fail('error', 'Muxing needs both a video and an audio URL.');
-  const res = await sendCommand(
-    { cmd: 'mux', video_url: videoUrl, audio_url: audioUrl, filename },
-    TRANSFER_TIMEOUT_MS
-  );
+  const command: HostCommand = platform
+    ? { cmd: 'mux', video_url: videoUrl, audio_url: audioUrl, filename, platform }
+    : { cmd: 'mux', video_url: videoUrl, audio_url: audioUrl, filename };
+  const res = await sendCommand(command, TRANSFER_TIMEOUT_MS);
   return interpretReceipt(res);
 }
