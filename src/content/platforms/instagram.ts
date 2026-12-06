@@ -155,7 +155,8 @@ export async function collectCarouselSlidesBySwiping(
 
 export function setupInstagramInjector(
   mediaCache: Map<string, ExtractedMediaItem[]>,
-  requestDownload: (items: ExtractedMediaItem[], options?: { forceAll?: boolean }) => Promise<boolean>
+  requestDownload: (items: ExtractedMediaItem[], options?: { forceAll?: boolean }) => Promise<boolean>,
+  describeStatus?: () => { state: 'success' | 'error'; text: string }
 ) {
   async function fetchInstagramPostJson(shortcode: string): Promise<ExtractedMediaItem[] | null> {
     if (!shortcode) return null;
@@ -457,7 +458,10 @@ export function setupInstagramInjector(
             onDownload: async (selected) => {
               updateState('loading', `Downloading ${selected.length} item(s)...`);
               const ok = await requestDownload(selected, { forceAll: true });
-              updateState(ok ? 'success' : 'error', ok ? 'Saved!' : 'Download failed');
+              // describeStatus knows how many of the batch actually landed, so a
+              // partial failure no longer renders as an unqualified "Saved!".
+              const s = describeStatus?.();
+              updateState(ok ? s?.state ?? 'success' : 'error', ok ? s?.text ?? 'Saved!' : s?.text ?? 'Download failed');
             },
             onClose: () => updateState('idle')
           });
@@ -466,10 +470,11 @@ export function setupInstagramInjector(
 
         updateState('loading', 'Downloading...');
         const ok = await requestDownload(items, { forceAll: true });
+        const s = describeStatus?.();
         if (ok) {
-          updateState('success', 'Saved!');
+          updateState(s?.state ?? 'success', s?.text ?? 'Saved!');
         } else {
-          updateState('error', 'Download failed');
+          updateState('error', s?.text ?? 'Download failed');
         }
       }
     });

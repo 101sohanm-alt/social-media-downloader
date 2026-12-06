@@ -6,7 +6,8 @@ import { parseRedditMedia } from '../../parsers/redditParser';
 
 export function setupRedditInjector(
   mediaCache: Map<string, ExtractedMediaItem[]>,
-  requestDownload: (items: ExtractedMediaItem[], options?: { forceAll?: boolean }) => Promise<boolean>
+  requestDownload: (items: ExtractedMediaItem[], options?: { forceAll?: boolean }) => Promise<boolean>,
+  describeStatus?: () => { state: 'success' | 'error'; text: string }
 ) {
   function cleanPostId(rawId: string): string {
     return rawId.replace(/^t3_/, '');
@@ -62,7 +63,9 @@ export function setupRedditInjector(
             onDownload: async (selected) => {
               updateState('loading', `Downloading ${selected.length} item(s)...`);
               const ok = await requestDownload(selected, { forceAll: true });
-              updateState(ok ? 'success' : 'error', ok ? 'Saved!' : 'Download failed');
+              // Partial failures must not report as an unqualified "Saved!".
+              const s = describeStatus?.();
+              updateState(ok ? s?.state ?? 'success' : 'error', s?.text ?? (ok ? 'Saved!' : 'Download failed'));
             },
             onClose: () => updateState('idle')
           });
@@ -71,10 +74,11 @@ export function setupRedditInjector(
 
         updateState('loading', 'Downloading...');
         const ok = await requestDownload(items, { forceAll: true });
+        const s = describeStatus?.();
         if (ok) {
-          updateState('success', 'Saved!');
+          updateState(s?.state ?? 'success', s?.text ?? 'Saved!');
         } else {
-          updateState('error', 'Download failed');
+          updateState('error', s?.text ?? 'Download failed');
         }
       }
     });

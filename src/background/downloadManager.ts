@@ -221,6 +221,24 @@ async function tryNativeDownload(
 }
 
 export async function downloadMediaItem(item: ExtractedMediaItem, settings: UserSettings): Promise<boolean> {
+  const outcome = await downloadMediaItemDetailed(item, settings);
+  return outcome.ok;
+}
+
+export interface DownloadOutcome {
+  ok: boolean;
+  /**
+   * Why it failed. This used to be discarded — the caller only saw a boolean, so
+   * a 9-of-10 batch looked fully successful and a total failure gave no reason.
+   * Surfacing it is what makes an intermittent failure diagnosable.
+   */
+  error?: string;
+}
+
+export async function downloadMediaItemDetailed(
+  item: ExtractedMediaItem,
+  settings: UserSettings
+): Promise<DownloadOutcome> {
   try {
     const filename = buildFilename(item, settings);
 
@@ -228,7 +246,7 @@ export async function downloadMediaItem(item: ExtractedMediaItem, settings: User
     const nativeAttempt = await tryNativeDownload(item, settings, filename);
     if (nativeAttempt.kind === 'record') {
       await recordHistory(nativeAttempt.record);
-      return true;
+      return { ok: true };
     }
     if (nativeAttempt.kind === 'failed') {
       throw new Error(nativeAttempt.message);
@@ -301,8 +319,9 @@ export async function downloadMediaItem(item: ExtractedMediaItem, settings: User
       status: 'completed'
     });
 
-    return true;
+    return { ok: true };
   } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
     await recordHistory({
       id: String(Date.now()),
       platform: item.platform,
@@ -311,6 +330,6 @@ export async function downloadMediaItem(item: ExtractedMediaItem, settings: User
       timestamp: Date.now(),
       status: 'failed'
     });
-    return false;
+    return { ok: false, error: reason };
   }
 }

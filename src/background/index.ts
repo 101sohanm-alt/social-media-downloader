@@ -4,7 +4,8 @@ import {
   saveSettings,
   getHistory,
   clearHistory,
-  downloadMediaItem
+  downloadMediaItem,
+  downloadMediaItemDetailed
 } from './downloadManager';
 
 export function normalizeBatchItems(items: ExtractedMediaItem[]): ExtractedMediaItem[] {
@@ -35,10 +36,23 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       const toDownload = normalizeBatchItems(rawDownload);
 
       let successCount = 0;
+      // Collect WHY each item failed. Without this a 9-of-10 batch reports plain
+      // success and the one lost file is invisible; a total failure reports
+      // "false" with no cause. Either way the user cannot tell what went wrong,
+      // which is what made intermittent failures look random.
+      const failures: { filename: string; reason: string }[] = [];
+
       for (let i = 0; i < toDownload.length; i++) {
         const item = toDownload[i];
-        const ok = await downloadMediaItem(item, settings);
-        if (ok) successCount++;
+        const outcome = await downloadMediaItemDetailed(item, settings);
+        if (outcome.ok) {
+          successCount++;
+        } else {
+          failures.push({
+            filename: item.filename || item.id || item.url,
+            reason: outcome.error || 'unknown error'
+          });
+        }
         // Short delay between multi-downloads (only between items)
         if (toDownload.length > 1 && i < toDownload.length - 1) {
           await new Promise((r) => setTimeout(r, 250));
@@ -46,9 +60,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       }
 
       sendResponse({
+        // `success` keeps its old meaning (at least one worked) so existing
+        // callers do not change behaviour…
         success: successCount > 0,
         total: toDownload.length,
-        succeeded: successCount
+        succeeded: successCount,
+        // …but `complete` is what tells the truth about the batch, and
+        // `failures` says what to look at.
+        complete: successCount === toDownload.length,
+        failed: failures.length,
+        failures
       });
     })();
     return true; // Keep channel open
