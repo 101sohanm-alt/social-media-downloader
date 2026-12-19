@@ -73,6 +73,23 @@ describe('Reddit injector', () => {
     expect(post.hasAttribute('data-soc-injected')).toBe(false);
   });
 
+  it('injects into the native action row (shadow DOM) when the post exposes one', () => {
+    const { post, creditBar } = buildPost({ permalink: '/r/aww/comments/s1/post/', id: 's1' });
+    const shadow = post.attachShadow({ mode: 'open' });
+    const row = document.createElement('div');
+    row.className = 'shreddit-post-action-row';
+    const shareBtn = document.createElement('shreddit-post-share-button');
+    row.appendChild(shareBtn);
+    shadow.appendChild(row);
+
+    setupRedditInjector(new Map(), vi.fn().mockResolvedValue(true));
+
+    const btn = shadow.querySelector('.soc-dl-btn');
+    expect(btn).not.toBeNull();
+    expect(btn?.parentElement).toBe(row);
+    expect(creditBar.querySelector('.soc-dl-btn')).toBeNull();
+  });
+
   it('reports images with a JPEG extension from the post JSON', async () => {
     vi.stubGlobal('location', { ...window.location, origin: 'https://www.reddit.com' } as any);
     buildPost({ permalink: '/r/pics/comments/i1/post/', id: 'i1' });

@@ -98,6 +98,15 @@ export function openPickerModal(options: OpenPickerOptions): void {
     tile.setAttribute('type', 'button');
     tile.setAttribute('aria-pressed', 'true');
     tile.setAttribute('aria-label', `Select ${tileLabel(item, i)}`);
+    // Host pages ship generic element rules (Reddit sizes every button 32x32),
+    // which outrank our single-class selector and collapse the grid track.
+    // Pin the geometry inline on the element itself.
+    tile.style.width = '100%';
+    tile.style.height = 'auto';
+    tile.style.aspectRatio = '1';
+    tile.style.minWidth = '96px';
+    tile.style.boxSizing = 'border-box';
+    tile.style.lineHeight = 'normal';
 
     // Numbered placeholder is always rendered underneath, so a tile exists
     // even when the thumbnail is missing or fails to load.

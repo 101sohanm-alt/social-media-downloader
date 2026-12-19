@@ -79,24 +79,48 @@
   background-color: rgba(29, 155, 240, 0.1);
 }
 
-/* Reddit specific style */
+/* Reddit specific style — mirrors Reddit's native 32px action pills so the
+   injected button reads as part of the toolbar rather than a stray icon. */
 .soc-dl-btn.soc-reddit {
   color: inherit;
-  margin-left: 6px;
-  padding: 4px 8px;
+  margin: 0 0 0 4px;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   border-radius: 9999px;
   flex-shrink: 0;
+  overflow: visible;
+  align-self: center;
 }
 
 .soc-dl-btn.soc-reddit svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .soc-dl-btn.soc-reddit:hover {
-  background-color: rgba(255, 69, 0, 0.12);
+  background-color: rgba(139, 162, 173, 0.12);
   color: #ff4500;
+}
+
+.soc-dl-btn.soc-reddit:hover svg {
+  stroke: #ff4500;
+}
+
+/* Tooltips anchored mid-row would be clipped by Reddit's overflow:hidden rows. */
+.soc-dl-btn.soc-reddit .soc-tooltip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.soc-dl-btn.soc-reddit:hover .soc-tooltip {
+  transform: translateY(-2px);
 }
 
 /* State animations */

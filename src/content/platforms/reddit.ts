@@ -49,12 +49,35 @@ export function setupRedditInjector(
     return rawId.replace(/^t3_/, '');
   }
 
+  /**
+   * Finds the row of native post actions (vote / comment / share / overflow) inside
+   * shreddit-post's shadow root. Reddit renders those controls there, so a button
+   * appended to the light-DOM credit bar lands on a separate line and reads as an
+   * icon dropped into the metadata strip.
+   */
+  function findNativeActionRow(postElement: HTMLElement): HTMLElement | null {
+    const root = (postElement as any).shadowRoot as ShadowRoot | null;
+    if (!root) return null;
+    const share = root.querySelector('shreddit-post-share-button');
+    if (share) {
+      const row = share.parentElement;
+      if (row) return row as HTMLElement;
+    }
+    const overflow = root.querySelector('shreddit-post-overflow-menu');
+    if (overflow?.parentElement) return overflow.parentElement as HTMLElement;
+    const voteGroup = root.querySelector('.rpl-vote-button-group');
+    if (voteGroup?.parentElement) return voteGroup.parentElement as HTMLElement;
+    return null;
+  }
+
   function processRedditPost(postElement: HTMLElement) {
     if (postElement.dataset.socInjected) return;
 
-    // Reddit's post viewers render no div[slot="action-row"]; the credit bar is the
-    // stable per-post toolbar across feed and post pages, so fall back to it.
+    // Prefer the post's own action row; fall back to the credit bar only when the
+    // shadow root has not rendered yet (the observer retries after hydration).
+    const nativeRow = findNativeActionRow(postElement);
     const actionRow =
+      nativeRow ||
       postElement.querySelector('div[slot="action-row"]') ||
       postElement.querySelector('span[slot="credit-bar"]') ||
       postElement.querySelector('div[slot="credit-bar"]') ||
