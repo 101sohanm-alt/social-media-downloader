@@ -60,7 +60,9 @@ export interface DownloadHistoryItem {
   filename: string;
   timestamp: number;
   thumbnailUrl?: string;
-  status: 'completed' | 'failed';
+  // 'completed': downloaded as requested. 'partial': saved, but without its audio
+  // track (Reddit mux fell back to video-only). 'failed': nothing saved.
+  status: 'completed' | 'partial' | 'failed';
 }
 
 export type ExtensionMessage =

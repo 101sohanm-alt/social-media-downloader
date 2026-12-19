@@ -79,7 +79,9 @@ export async function downloadMediaItem(item: ExtractedMediaItem, settings: User
   try {
     let downloadUrl = item.url;
 
-    // Handle Reddit DASH muxing
+    // Handle Reddit DASH/CMAF muxing. audioMuxed stays false when the offscreen
+    // document could not keep the audio track, so history can say "partial".
+    let audioMuxed = true;
     if (item.isDashMuxRequired && item.platform === 'reddit') {
       try {
         await ensureOffscreenDocument();
@@ -91,10 +93,14 @@ export async function downloadMediaItem(item: ExtractedMediaItem, settings: User
 
         if (muxResponse?.success && muxResponse.dataUrl) {
           downloadUrl = muxResponse.dataUrl;
+          audioMuxed = muxResponse.audioMuxed !== false;
+        } else {
+          audioMuxed = false;
         }
       } catch {
         // Fallback to direct video URL if muxing fails
         downloadUrl = item.url;
+        audioMuxed = false;
       }
     }
 
@@ -140,7 +146,7 @@ export async function downloadMediaItem(item: ExtractedMediaItem, settings: User
       author: item.author || 'unknown',
       filename,
       timestamp: Date.now(),
-      status: 'completed'
+      status: audioMuxed ? 'completed' : 'partial'
     });
 
     return true;
