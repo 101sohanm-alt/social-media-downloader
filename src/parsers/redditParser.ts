@@ -5,6 +5,24 @@ function unescapeUrl(url: string): string {
   return url.replace(/&amp;/g, '&');
 }
 
+/**
+ * Picks a preview URL big enough to read in the picker (tiles render ~120-260px).
+ * Reddit's `p` arrays are ascending by width, so the first entry is a tiny
+ * ~108px crop; choose the smallest entry that reaches `minWidth`, or the
+ * largest available when none does.
+ */
+function pickPreviewUrl(resolutions: any, minWidth = 320): string | undefined {
+  if (!Array.isArray(resolutions)) return undefined;
+  // media_metadata `p` entries carry `u`/`x`; preview.images `resolutions` carry `url`/`width`.
+  const usable = resolutions
+    .filter((r) => r && (typeof r.u === 'string' && r.u || typeof r.url === 'string' && r.url))
+    .sort((a, b) => (a.width ?? a.x ?? 0) - (b.width ?? b.x ?? 0));
+  if (usable.length === 0) return undefined;
+  const adequate = usable.find((r) => (r.width ?? r.x ?? 0) >= minWidth);
+  const chosen = adequate || usable[usable.length - 1];
+  return unescapeUrl(chosen.u || chosen.url);
+}
+
 function parseSinglePostData(post: any): ExtractedMediaItem[] {
   if (!post || typeof post !== 'object') return [];
 
@@ -115,9 +133,7 @@ function parseSinglePostData(post: any): ExtractedMediaItem[] {
         height: meta.s?.y
       });
 
-      const thumb = meta.p && meta.p.length > 0
-        ? unescapeUrl(meta.p[0].u)
-        : cleanUrl;
+      const thumb = pickPreviewUrl(meta.p) || cleanUrl;
 
       results.push({
         id,
@@ -169,9 +185,8 @@ function parseSinglePostData(post: any): ExtractedMediaItem[] {
         url: unescapeUrl(targetUrl)
       });
 
-      const thumb = post.thumbnail && post.thumbnail.startsWith('http')
-        ? post.thumbnail
-        : (post.preview?.images?.[0]?.resolutions?.[0]?.url ? unescapeUrl(post.preview.images[0].resolutions[0].url) : unescapeUrl(targetUrl));
+      const thumb = pickPreviewUrl(post.preview?.images?.[0]?.resolutions) ||
+        (post.thumbnail && post.thumbnail.startsWith('http') ? post.thumbnail : unescapeUrl(targetUrl));
 
       results.push({
         id,

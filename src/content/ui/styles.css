@@ -88,11 +88,15 @@
   width: 32px;
   height: 32px;
   min-width: 32px;
+  max-width: 32px;
   min-height: 32px;
+  max-height: 32px;
   border-radius: 9999px;
-  flex-shrink: 0;
+  flex: 0 0 32px;
   overflow: visible;
   align-self: center;
+  line-height: 0;
+  box-sizing: border-box;
 }
 
 .soc-dl-btn.soc-reddit svg {

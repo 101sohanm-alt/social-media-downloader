@@ -17,6 +17,22 @@ export function closePickerModal(): void {
   }
 }
 
+/**
+ * Host pages ship aggressive element rules (Reddit sizes every <button> at 32px
+ * and applies its own type metrics), which outrank our single-class selectors
+ * and distort labels inside the picker. Pin the essential geometry inline.
+ */
+function pinButtonGeometry(btn: HTMLButtonElement, opts: { height?: number; padding?: string; fontSize?: string; fontWeight?: string } = {}): void {
+  btn.style.boxSizing = 'border-box';
+  btn.style.height = `${opts.height ?? 32}px`;
+  btn.style.minHeight = `${opts.height ?? 32}px`;
+  btn.style.lineHeight = '1.2';
+  btn.style.padding = opts.padding ?? '0 12px';
+  btn.style.fontSize = opts.fontSize ?? '13px';
+  btn.style.fontWeight = opts.fontWeight ?? '600';
+  btn.style.fontFamily = 'inherit';
+}
+
 function tileLabel(item: ExtractedMediaItem, position: number): string {
   const num = item.index ?? position + 1;
   const kind = item.type === 'video' ? 'video' : item.type === 'gif' ? 'GIF' : 'photo';
@@ -52,6 +68,13 @@ export function openPickerModal(options: OpenPickerOptions): void {
   const closeBtn = document.createElement('button');
   closeBtn.className = 'soc-picker-close';
   closeBtn.setAttribute('type', 'button');
+  closeBtn.style.boxSizing = 'border-box';
+  closeBtn.style.height = '28px';
+  closeBtn.style.minHeight = '28px';
+  closeBtn.style.width = '28px';
+  closeBtn.style.minWidth = '28px';
+  closeBtn.style.padding = '0';
+  closeBtn.style.lineHeight = '1';
   closeBtn.setAttribute('aria-label', 'Close picker');
   closeBtn.textContent = '✕';
 
@@ -65,11 +88,13 @@ export function openPickerModal(options: OpenPickerOptions): void {
   selectAllBtn.className = 'soc-picker-link';
   selectAllBtn.setAttribute('type', 'button');
   selectAllBtn.textContent = 'Select all';
+  pinButtonGeometry(selectAllBtn, { height: 28, padding: '0 2px', fontSize: '12px', fontWeight: '500' });
 
   const clearBtn = document.createElement('button');
   clearBtn.className = 'soc-picker-link';
   clearBtn.setAttribute('type', 'button');
   clearBtn.textContent = 'Clear';
+  pinButtonGeometry(clearBtn, { height: 28, padding: '0 2px', fontSize: '12px', fontWeight: '500' });
 
   const count = document.createElement('span');
   count.className = 'soc-picker-count';
@@ -160,11 +185,13 @@ export function openPickerModal(options: OpenPickerOptions): void {
   downloadSelectedBtn.className = 'soc-picker-btn soc-picker-primary';
   downloadSelectedBtn.setAttribute('type', 'button');
   downloadSelectedBtn.textContent = 'Download selected';
+  pinButtonGeometry(downloadSelectedBtn, { height: 36 });
 
   const downloadAllBtn = document.createElement('button');
   downloadAllBtn.className = 'soc-picker-btn';
   downloadAllBtn.setAttribute('type', 'button');
   downloadAllBtn.textContent = 'Download all';
+  pinButtonGeometry(downloadAllBtn, { height: 36 });
 
   footer.appendChild(downloadSelectedBtn);
   footer.appendChild(downloadAllBtn);
