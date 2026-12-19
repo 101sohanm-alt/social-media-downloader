@@ -4,6 +4,43 @@ import { openPickerModal } from '../ui/pickerModal';
 import { attachVideoControls } from '../ui/videoControls';
 import { parseRedditMedia } from '../../parsers/redditParser';
 
+interface PackagedPlaybackSource {
+  url?: string;
+  dimensions?: { width?: number; height?: number };
+  bitrateBps?: number;
+}
+
+/**
+ * Parses shreddit-player's packaged-media-json into quality entries. Reddit's player
+ * loads only the selected rendition, so the higher/lower renditions are only reachable
+ * from this attribute. Entries come back highest resolution first.
+ */
+export function extractPackagedVideoQualities(raw: string | null | undefined): MediaQuality[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    const permutations: any[] = parsed?.playbackMp4s?.permutations || parsed?.playbackMp4?.permutations || [];
+    const qualities: MediaQuality[] = [];
+    for (const perm of permutations) {
+      const source: PackagedPlaybackSource = perm?.source || {};
+      if (!source.url) continue;
+      const height = source.dimensions?.height;
+      const width = source.dimensions?.width;
+      qualities.push({
+        label: height ? `${height}p` : 'Stream',
+        url: source.url,
+        width,
+        height,
+        bitrate: source.bitrateBps
+      });
+    }
+    qualities.sort((a, b) => (b.height || 0) - (a.height || 0));
+    return qualities;
+  } catch {
+    return [];
+  }
+}
+
 export function setupRedditInjector(
   mediaCache: Map<string, ExtractedMediaItem[]>,
   requestDownload: (items: ExtractedMediaItem[], options?: { forceAll?: boolean }) => Promise<boolean>
@@ -15,18 +52,22 @@ export function setupRedditInjector(
   function processRedditPost(postElement: HTMLElement) {
     if (postElement.dataset.socInjected) return;
 
-    // Modern Reddit (shreddit-post) vs classic Reddit
+    // Reddit's post viewers render no div[slot="action-row"]; the credit bar is the
+    // stable per-post toolbar across feed and post pages, so fall back to it.
     const actionRow =
       postElement.querySelector('div[slot="action-row"]') ||
-      postElement.querySelector('.flat-list.buttons') ||
-      postElement.querySelector('[slot="credit-bar"]');
+      postElement.querySelector('span[slot="credit-bar"]') ||
+      postElement.querySelector('div[slot="credit-bar"]') ||
+      postElement.querySelector('.flat-list.buttons');
 
     if (!actionRow) return;
 
     const rawId = postElement.getAttribute('id') || postElement.getAttribute('data-fullname') || '';
     const postId = cleanPostId(rawId);
 
-    postElement.dataset.socInjected = 'true';
+    // Never write `data-soc-injected`: it lands in Reddit's own dataset and changes
+    // how the site renders the post. Bookkeeping stays on an expando.
+    (postElement as any).__socInjected = true;
 
     const btn = createDownloadButton({
       platform: 'reddit',
@@ -53,6 +94,22 @@ export function setupRedditInjector(
         if (!items || items.length === 0) {
           updateState('error', 'No media found');
           return;
+        }
+
+        // Fold in the player's packaged renditions so the picker/video controls can
+        // offer higher-resolution streams than the JSON fallback names.
+        const packagedQualities = extractPackagedVideoQualities(
+          postElement.querySelector('shreddit-player')?.getAttribute('packaged-media-json')
+        );
+        if (packagedQualities.length > 0) {
+          items = items.map((item) => {
+            if (item.type !== 'video') return item;
+            const merged: MediaQuality[] = [...packagedQualities];
+            for (const q of item.qualities || []) {
+              if (!merged.some((m) => m.url === q.url)) merged.push(q);
+            }
+            return { ...item, qualities: merged };
+          });
         }
 
         if (items.length > 1) {
@@ -234,4 +291,3 @@ export function setupRedditInjector(
 
   observer.observe(document.body, { childList: true, subtree: true });
 }
-

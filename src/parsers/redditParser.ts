@@ -22,14 +22,18 @@ function parseSinglePostData(post: any): ExtractedMediaItem[] {
     const audioUrl = hasAudio ? resolveRedditDashAudioUrl(fallbackUrl) || undefined : undefined;
 
     const qualities: MediaQuality[] = [];
-    const matchDash = fallbackUrl.match(/DASH_(\d+)\.mp4/);
-    if (matchDash) {
+    // Reddit hosts video as DASH_<N>.mp4 (legacy) or CMAF_<N>.mp4 (current). Translate the
+    // fallback filename into the other ladder entries of the same scheme.
+    const matchLadder = fallbackUrl.match(/(DASH|CMAF)_(\d+)\.mp4/);
+    if (matchLadder) {
+      const scheme = matchLadder[1];
       const standardResolutions = [1080, 720, 480, 360, 240];
       for (const res of standardResolutions) {
         if (redditVideo.height && res > redditVideo.height) continue;
         qualities.push({
           label: `${res}p`,
-          url: fallbackUrl.replace(/DASH_\d+\.mp4/, `DASH_${res}.mp4`),
+          // Strip the fallback-only query; ladder files are served at the clean path.
+          url: fallbackUrl.replace(/(DASH|CMAF)_\d+\.mp4/, `${scheme}_${res}.mp4`).replace(/\?.*$/, ''),
           height: res,
           width: redditVideo.width && redditVideo.height ? Math.round((redditVideo.width / redditVideo.height) * res) : undefined
         });

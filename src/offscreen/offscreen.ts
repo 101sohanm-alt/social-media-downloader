@@ -13,9 +13,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.action === 'MUX_REDDIT_DASH') {
     const { videoUrl, audioUrl } = message;
     muxRedditDashStreams(videoUrl, audioUrl)
-      .then((blob) => blobToDataUrl(blob))
-      .then((dataUrl) => {
-        sendResponse({ success: true, dataUrl });
+      .then(async (result) => {
+        const dataUrl = await blobToDataUrl(result.blob);
+        // audioMuxed lets the downloader distinguish "video saved without sound"
+        // from a full success instead of reporting both identically.
+        sendResponse({ success: true, dataUrl, audioMuxed: result.audioMuxed });
       })
       .catch((err) => {
         sendResponse({ success: false, error: err.message });

@@ -8,12 +8,14 @@ export function resolveRedditDashAudioUrl(videoUrl: string): string | null {
 
   try {
     const parsed = new URL(videoUrl);
-    // Replace DASH_xxx.mp4 with DASH_AUDIO_128.mp4
-    parsed.pathname = parsed.pathname.replace(/DASH_[0-9a-zA-Z_]+\.mp4/i, 'DASH_AUDIO_128.mp4');
+    // Replace the video filename with the audio stream filename, preserving the
+    // Reddit naming scheme: DASH_xxx.mp4 -> DASH_AUDIO_128.mp4,
+    // CMAF_xxx.mp4 -> CMAF_AUDIO_128.mp4.
+    parsed.pathname = parsed.pathname.replace(/(DASH|CMAF)_[0-9a-zA-Z_]+\.mp4/i, '$1_AUDIO_128.mp4');
     parsed.search = '';
     return parsed.toString();
   } catch {
-    const cleaned = videoUrl.replace(/DASH_[0-9a-zA-Z_]+\.mp4(\?.*)?$/i, 'DASH_AUDIO_128.mp4');
+    const cleaned = videoUrl.replace(/(DASH|CMAF)_[0-9a-zA-Z_]+\.mp4(\?.*)?$/i, '$1_AUDIO_128.mp4');
     return cleaned.split('?')[0];
   }
 }
@@ -28,18 +30,26 @@ export function getRedditAudioCandidates(videoUrl: string): string[] {
 
   try {
     const parsed = new URL(videoUrl);
-    const basePath = parsed.pathname.replace(/DASH_[0-9a-zA-Z_]+\.mp4/i, '');
+    const match = parsed.pathname.match(/(DASH|CMAF)_[0-9a-zA-Z_]+\.mp4/i);
+    const prefix = match ? match[1].toUpperCase() : 'DASH';
+    const basePath = parsed.pathname.replace(/(DASH|CMAF)_[0-9a-zA-Z_]+\.mp4/i, '');
     const origin = parsed.origin;
 
     return [
+      `${origin}${basePath}${prefix}_AUDIO_128.mp4`,
+      `${origin}${basePath}${prefix}_AUDIO_64.mp4`,
       `${origin}${basePath}DASH_AUDIO_128.mp4`,
       `${origin}${basePath}DASH_audio.mp4`,
       `${origin}${basePath}DASH_AUDIO_64.mp4`,
       `${origin}${basePath}audio.mp4`
     ];
   } catch {
-    const base = videoUrl.replace(/DASH_[0-9a-zA-Z_]+\.mp4(\?.*)?$/i, '');
+    const match = videoUrl.match(/(DASH|CMAF)_[0-9a-zA-Z_]+\.mp4/i);
+    const prefix = match ? match[1].toUpperCase() : 'DASH';
+    const base = videoUrl.replace(/(DASH|CMAF)_[0-9a-zA-Z_]+\.mp4(\?.*)?$/i, '');
     return [
+      `${base}${prefix}_AUDIO_128.mp4`,
+      `${base}${prefix}_AUDIO_64.mp4`,
       `${base}DASH_AUDIO_128.mp4`,
       `${base}DASH_audio.mp4`,
       `${base}DASH_AUDIO_64.mp4`,
