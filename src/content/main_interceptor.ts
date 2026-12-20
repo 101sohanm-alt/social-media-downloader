@@ -109,12 +109,22 @@ if (typeof window !== 'undefined') {
       url = (input as any).url;
     }
 
+    // Native fetch requires a Window receiver. Pages often invoke our wrapper
+    // through indirection (object property, extracted reference), which makes
+    // `this` undefined/a plain object and throws "Illegal invocation" in the
+    // page. Always bind to window (falling back to the real receiver only when
+    // the page fetched from a Worker/other realm).
+    const isWindowReceiver =
+      typeof Window !== 'undefined' && this instanceof Window;
+    const receiver =
+      typeof window !== 'undefined' && !isWindowReceiver ? window : this;
+
     // Direct passthrough for non-target domains (e.g. Google remarketing, DoubleClick)
     if (!isTargetUrl(url)) {
-      return originalFetch.call(this, input, init);
+      return originalFetch.call(receiver, input, init);
     }
 
-    const fetchPromise = originalFetch.call(this, input, init);
+    const fetchPromise = originalFetch.call(receiver, input, init);
     fetchPromise
       .then((response) => {
         try {
